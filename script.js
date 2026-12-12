@@ -7,6 +7,7 @@ const searchInput = document.getElementById('game-search');
 const searchButton = document.getElementById('search-button');
 const suggestions = document.getElementById('suggestions');
 const gameCard = document.getElementById('game-card');
+const eventOverview = document.getElementById('event-overview-list');
 
 let debounceTimer;
 let activeSearchController;
@@ -23,15 +24,13 @@ function hasValue(value) {
 }
 
 function formatUsd(value) {
-  if (!hasValue(value)) return 'Нет данных';
   const amount = Number(value);
-  return Number.isFinite(amount) && amount >= 0 ? `$${amount.toFixed(2)}` : 'Нет данных';
+  return hasValue(value) && Number.isFinite(amount) && amount >= 0 ? `$${amount.toFixed(2)}` : 'Нет данных';
 }
 
 function formatRub(value) {
-  if (!hasValue(value)) return 'Нет данных';
   const amount = Number(value);
-  return Number.isFinite(amount) && amount >= 0
+  return hasValue(value) && Number.isFinite(amount) && amount >= 0
     ? new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 }).format(amount)
     : 'Нет данных';
 }
@@ -80,7 +79,7 @@ function renderSuggestions(games) {
   });
 }
 
-function timeoutFetch(url, timeoutMs = 12000) {
+function timeoutFetch(url, timeoutMs = 10000) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   return fetch(url, { signal: controller.signal }).then(response => {
@@ -89,26 +88,39 @@ function timeoutFetch(url, timeoutMs = 12000) {
   }).finally(() => clearTimeout(timeout));
 }
 
-async function proxyContents(proxyUrl, kind) {
-  const response = await timeoutFetch(proxyUrl, 12000);
-  if (kind === 'json') {
+async function proxyCandidate(url, responseKind) {
+  const response = await timeoutFetch(url);
+  if (responseKind === 'allorigins') {
     const wrapper = await response.json();
-    if (typeof wrapper.contents !== 'string' || !wrapper.contents.trim()) throw new Error('Пустой ответ прокси');
+    if (typeof wrapper.contents !== 'string' || !wrapper.contents.trim()) throw new Error('AllOrigins вернул пустой ответ');
     return wrapper.contents;
   }
   const text = await response.text();
-  if (!text.trim()) throw new Error('Пустой ответ прокси');
+  if (!text.trim()) throw new Error('Прокси вернул пустой ответ');
   try {
     const wrapper = JSON.parse(text);
     if (typeof wrapper.contents === 'string' && wrapper.contents.trim()) return wrapper.contents;
   } catch (error) {
-    // Прокси Codetabs и corsproxy обычно возвращают исходный текст напрямую.
+    // Резервные прокси могут вернуть содержимое напрямую.
   }
   return text;
 }
 
-function promiseAny(promises) {
-  if (typeof Promise.any === 'function') return Promise.any(promises);
+function fetchProxied(targetUrl) {
+  if (proxyCache.has(targetUrl)) return proxyCache.get(targetUrl);
+  const encoded = encodeURIComponent(targetUrl);
+  const candidates = [
+    proxyCandidate(`${ALL_ORIGINS}${encoded}`, 'allorigins'),
+    proxyCandidate(`https://api.codetabs.com/v1/proxy?quest=${encoded}`, 'text'),
+    proxyCandidate(`https://corsproxy.io/?url=${encoded}`, 'text')
+  ];
+  const request = (typeof Promise.any === 'function' ? Promise.any(candidates) : firstSuccessful(candidates));
+  proxyCache.set(targetUrl, request);
+  request.catch(() => proxyCache.delete(targetUrl));
+  return request;
+}
+
+function firstSuccessful(promises) {
   return new Promise((resolve, reject) => {
     let failures = 0;
     const errors = [];
@@ -120,46 +132,14 @@ function promiseAny(promises) {
   });
 }
 
-function fetchProxied(targetUrl) {
-  if (proxyCache.has(targetUrl)) return proxyCache.get(targetUrl);
-  const encoded = encodeURIComponent(targetUrl);
-  const attempts = [
-    proxyContents(`${ALL_ORIGINS}${encoded}`, 'json'),
-    proxyContents(`https://api.codetabs.com/v1/proxy?quest=${encoded}`, 'text'),
-    proxyContents(`https://corsproxy.io/?url=${encoded}`, 'text')
-  ];
-  const request = promiseAny(attempts);
-  proxyCache.set(targetUrl, request);
-  request.catch(() => proxyCache.delete(targetUrl));
-  return request;
-}
-
 function parseSteamApiPayload(contents, appId) {
   try {
     const payload = JSON.parse(contents);
-    const result = payload?.[appId];
+    const result = payload?.[String(appId)];
     return result?.success && result.data ? result.data : null;
   } catch (error) {
     return null;
   }
-}
-
-function parsePriceFromHtml(document) {
-  const finalElement = document.querySelector('.discount_final_price');
-  const regularElement = document.querySelector('.game_purchase_price');
-  const originalElement = document.querySelector('.discount_original_price');
-  const finalText = (finalElement || regularElement)?.textContent?.trim();
-  if (!finalText) return null;
-  const discountText = document.querySelector('.discount_pct')?.textContent?.trim() || '';
-  const finalAmount = parseLocalizedPrice(finalText);
-  const originalAmount = parseLocalizedPrice(originalElement?.textContent?.trim() || '');
-  return {
-    display: finalText,
-    finalAmount,
-    originalDisplay: originalElement?.textContent?.trim() || '',
-    originalAmount,
-    discountPercent: Number((discountText.match(/\d+/) || [0])[0]) || 0
-  };
 }
 
 function parseLocalizedPrice(text) {
@@ -173,20 +153,36 @@ function parseLocalizedPrice(text) {
   return Number.isFinite(amount) ? amount : null;
 }
 
+function parsePriceFromHtml(document) {
+  const finalElement = document.querySelector('.discount_final_price');
+  const regularElement = document.querySelector('.game_purchase_price');
+  const originalElement = document.querySelector('.discount_original_price');
+  const finalText = (finalElement || regularElement)?.textContent?.trim();
+  if (!finalText) return null;
+  const discountText = document.querySelector('.discount_pct')?.textContent?.trim() || '';
+  return {
+    display: finalText,
+    finalAmount: parseLocalizedPrice(finalText),
+    originalDisplay: originalElement?.textContent?.trim() || '',
+    originalAmount: parseLocalizedPrice(originalElement?.textContent?.trim() || ''),
+    discountPercent: Number((discountText.match(/\d+/) || [0])[0]) || 0
+  };
+}
+
 function steamDataFromHtml(contents, appId) {
   const document = new DOMParser().parseFromString(contents, 'text/html');
   const title = document.querySelector('.apphub_AppName')?.textContent?.trim()
     || document.querySelector('meta[property="og:title"]')?.content?.trim() || '';
-  const header = document.querySelector('#gameHeaderImageCtn img')?.src
+  const image = document.querySelector('#gameHeaderImageCtn img')?.src
     || document.querySelector('.game_header_image')?.src
     || document.querySelector('meta[property="og:image"]')?.content || '';
   const releaseDate = document.querySelector('.release_date .date')?.textContent?.trim() || '';
   const tags = [...document.querySelectorAll('a.app_tag')].map(element => element.textContent.trim()).filter(Boolean);
   const prices = parsePriceFromHtml(document);
-  if (!title && !header && !releaseDate && !prices && !tags.length) return null;
+  if (!title && !image && !releaseDate && !prices && !tags.length) return null;
   return {
     name: title,
-    header_image: header || coverUrl(appId, 'header'),
+    header_image: image || coverUrl(appId, 'header'),
     release_date: { date: releaseDate },
     htmlPrice: prices,
     htmlTags: tags
@@ -261,33 +257,34 @@ function nextAnnualEvent(events, now = new Date()) {
 }
 
 const seasonalSales = [
-  { name: 'Весенняя распродажа', month: 3, day: 14 },
-  { name: 'Летняя распродажа', month: 6, day: 26 },
-  { name: 'Осенняя распродажа', month: 11, day: 25 },
-  { name: 'Зимняя распродажа', month: 12, day: 18 }
+  { name: 'Весенняя распродажа', month: 3, day: 14, kind: 'Распродажа' },
+  { name: 'Летняя распродажа', month: 6, day: 26, kind: 'Распродажа' },
+  { name: 'Осенняя распродажа', month: 11, day: 25, kind: 'Распродажа' },
+  { name: 'Зимняя распродажа', month: 12, day: 18, kind: 'Распродажа' }
 ];
 
 const tagFestivals = [
-  { keys: ['horror', 'ужасы', 'survival horror'], event: { name: 'Фестиваль страха', month: 10, day: 27 } },
-  { keys: ['racing', 'гонки', 'driving', 'автомобили'], event: { name: 'Фестиваль гонок', month: 5, day: 12 } },
-  { keys: ['strategy', 'стратегия', 'turn-based', 'градостроитель'], event: { name: 'Фестиваль стратегий', month: 8, day: 4 } },
-  { keys: ['rpg', 'ролевая', 'role-playing'], event: { name: 'Фестиваль RPG', month: 3, day: 10 } },
-  { keys: ['puzzle', 'головоломка', 'casual', 'казуальная'], event: { name: 'Фестиваль головоломок', month: 4, day: 24 } },
-  { keys: ['simulation', 'симулятор', 'simulator'], event: { name: 'Фестиваль симуляторов', month: 7, day: 21 } },
-  { keys: ['action', 'экшен', 'adventure', 'приключение'], event: { name: 'Фестиваль приключений', month: 10, day: 13 } },
-  { keys: ['indie', 'инди'], event: { name: 'Фестиваль Next Fest', month: 6, day: 9 } }
+  { keys: ['horror', 'ужасы', 'survival horror'], event: { name: 'Фестиваль страха', month: 10, day: 27, kind: 'Фестиваль · ужасы' } },
+  { keys: ['racing', 'гонки', 'driving', 'автомобили'], event: { name: 'Фестиваль гонок', month: 5, day: 12, kind: 'Фестиваль · гонки' } },
+  { keys: ['strategy', 'стратегия', 'turn-based', 'градостроитель'], event: { name: 'Фестиваль стратегий', month: 8, day: 4, kind: 'Фестиваль · стратегии' } },
+  { keys: ['rpg', 'ролевая', 'role-playing'], event: { name: 'Фестиваль RPG', month: 3, day: 10, kind: 'Фестиваль · RPG' } },
+  { keys: ['puzzle', 'головоломка', 'casual', 'казуальная'], event: { name: 'Фестиваль головоломок', month: 4, day: 24, kind: 'Фестиваль · головоломки' } },
+  { keys: ['simulation', 'симулятор', 'simulator'], event: { name: 'Фестиваль симуляторов', month: 7, day: 21, kind: 'Фестиваль · симуляторы' } },
+  { keys: ['action', 'экшен', 'adventure', 'приключение'], event: { name: 'Фестиваль приключений', month: 10, day: 13, kind: 'Фестиваль · приключения' } },
+  { keys: ['indie', 'инди'], event: { name: 'Фестиваль Next Fest', month: 6, day: 9, kind: 'Фестиваль · инди' } }
 ];
-
-function closestFestival(tags) {
-  const normalizedTags = tags.map(tag => tag.toLowerCase());
-  const matches = tagFestivals.filter(entry => entry.keys.some(key =>
-    normalizedTags.some(tag => tag.includes(key.toLowerCase()))
-  ));
-  return matches.length ? nextAnnualEvent(matches.map(entry => entry.event)) : null;
-}
 
 function formatDate(date) {
   return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function renderEventOverview() {
+  const allEvents = [...seasonalSales, ...tagFestivals.map(item => item.event)];
+  const now = new Date();
+  const upcoming = allEvents.map(event => nextAnnualEvent([event], now)).filter(Boolean)
+    .sort((a, b) => a.date - b.date).slice(0, 4);
+  eventOverview.innerHTML = upcoming.map(event => `
+    <div class="overview-event"><strong>${escapeHtml(event.name)}</strong><span>${escapeHtml(event.kind)} · ${escapeHtml(formatDate(event.date))}</span></div>`).join('');
 }
 
 function getTags(steamData, steamSpyData) {
@@ -304,16 +301,54 @@ function showLoading(title) {
 
 function getSteamRubPrice(steamData) {
   const overview = steamData?.price_overview;
-  if (overview && hasValue(overview.final)) return Number(overview.final) / 100;
+  if (overview && hasValue(overview.final)) {
+    const amount = Number(overview.final);
+    if (Number.isFinite(amount)) return amount / 100;
+  }
   if (steamData?.htmlPrice && Number.isFinite(steamData.htmlPrice.finalAmount)) return steamData.htmlPrice.finalAmount;
   return null;
 }
 
 function getOriginalRubPrice(steamData) {
   const overview = steamData?.price_overview;
-  if (overview && hasValue(overview.initial)) return Number(overview.initial) / 100;
+  if (overview && hasValue(overview.initial)) {
+    const amount = Number(overview.initial);
+    if (Number.isFinite(amount)) return amount / 100;
+  }
   if (steamData?.htmlPrice && Number.isFinite(steamData.htmlPrice.originalAmount)) return steamData.htmlPrice.originalAmount;
   return null;
+}
+
+function getCheapSharkHistory(cheapData) {
+  const minimum = Number(cheapData?.cheapestPrice);
+  if (!Number.isFinite(minimum) || minimum < 0 || !Array.isArray(cheapData?.deals)) {
+    return { price: Number.isFinite(minimum) && minimum >= 0 ? minimum : null, discount: null };
+  }
+  const cheapestDeal = cheapData.deals.reduce((best, deal) => {
+    const price = Number(deal.price);
+    return Number.isFinite(price) && (!best || price < Number(best.price)) ? deal : best;
+  }, null);
+  let discount = null;
+  if (cheapestDeal && Number.isFinite(Number(cheapestDeal.savings))) discount = Math.round(Number(cheapestDeal.savings));
+  return { price: minimum, discount };
+}
+
+function getCurrentUsd(game, cheapData) {
+  const bestDeal = Array.isArray(cheapData?.deals) ? cheapData.deals.reduce((best, deal) => {
+    const price = Number(deal.price);
+    return Number.isFinite(price) && (!best || price < Number(best.price)) ? deal : best;
+  }, null) : null;
+  const price = bestDeal ? Number(bestDeal.price) : Number(game.cheapest);
+  const discount = bestDeal && Number.isFinite(Number(bestDeal.savings)) ? Math.round(Number(bestDeal.savings)) : null;
+  return { price: Number.isFinite(price) ? price : null, discount };
+}
+
+function closestFestival(tags) {
+  const normalizedTags = tags.map(tag => tag.toLowerCase());
+  const matches = tagFestivals.filter(entry => entry.keys.some(key =>
+    normalizedTags.some(tag => tag.includes(key.toLowerCase()))
+  ));
+  return matches.length ? nextAnnualEvent(matches.map(entry => entry.event)) : null;
 }
 
 function renderGameCard(game, steamResult, cheapResult, spyResult) {
@@ -326,63 +361,63 @@ function renderGameCard(game, steamResult, cheapResult, spyResult) {
   const year = releaseYear(releaseDate);
   const steamPrice = steamData?.price_overview;
   const htmlPrice = steamData?.htmlPrice;
-  const currentDiscount = Number(steamPrice?.discount_percent) || Number(htmlPrice?.discountPercent) || 0;
-  const predicted = currentDiscount ? null : predictedDiscount(year);
-  const historicalPrice = cheapData?.cheapestPrice;
   const rubAmount = getSteamRubPrice(steamData);
-  const rubPrice = formatRub(rubAmount);
-  const usdCurrentPrice = hasValue(game.cheapest) ? formatUsd(game.cheapest) : 'Нет данных';
-  const displayedPrice = `${usdCurrentPrice} / ${rubPrice}`;
   const oldRubAmount = getOriginalRubPrice(steamData);
-  const oldRubPrice = oldRubAmount !== null ? formatRub(oldRubAmount) : htmlPrice?.originalDisplay || '';
+  const steamDiscount = Number(steamPrice?.discount_percent) || Number(htmlPrice?.discountPercent) || 0;
+  const currentDiscount = getCurrentUsd(game, cheapData);
+  const history = getCheapSharkHistory(cheapData);
   const tags = getTags(steamData, spyData).slice(0, 10);
   const sale = nextAnnualEvent(seasonalSales);
   const festival = closestFestival(tags);
-  const discountText = currentDiscount ? `${currentDiscount}% сейчас` : predicted !== null ? `до ${predicted}%` : 'Нет прогноза';
-  const predictedPrice = predicted !== null && rubAmount !== null ? formatRub(rubAmount * (1 - predicted / 100)) : '';
-  const discountNote = currentDiscount
-    ? `Старая цена: ${oldRubPrice || 'не указана'}`
-    : predicted !== null
-      ? `Ориентир по возрасту игры${predictedPrice ? ` · ожидаемая цена около ${predictedPrice}` : ''}`
-      : 'Не удалось определить дату выхода';
+  const forecast = predictedDiscount(year);
+  const forecastPrice = forecast !== null && rubAmount !== null ? formatRub(rubAmount * (1 - forecast / 100)) : '';
+  const usdCurrentText = `${formatUsd(currentDiscount.price)}${currentDiscount.discount !== null ? ` (−${currentDiscount.discount}%)` : ''}`;
+  const rubCurrentText = `${formatRub(rubAmount)}${rubAmount !== null && steamDiscount ? ` (−${steamDiscount}%)` : ''}`;
+  const discountNote = forecast === null
+    ? 'Нет года релиза для оценки скидки.'
+    : `Ориентир по возрасту игры: до ${forecast}%${forecastPrice ? ` · цена около ${forecastPrice}` : ''}. Это не гарантия будущей цены.`;
   const saleMarkup = sale
-    ? `<div class="event"><span>Ближайшая распродажа</span><strong>${escapeHtml(sale.name)} · ${escapeHtml(formatDate(sale.date))}</strong></div>`
-    : '<div class="event"><span>Ближайшая распродажа</span><strong>Дата уточняется</strong></div>';
+    ? `<div class="event"><span>${escapeHtml(sale.name)}</span><strong>${escapeHtml(formatDate(sale.date))} · до ${forecast ?? '—'}%</strong></div>`
+    : '<div class="event"><span>Сезонная распродажа</span><strong>Дата уточняется</strong></div>';
   const festivalMarkup = festival
-    ? `<div class="event"><span>Фестиваль по тегам</span><strong>${escapeHtml(festival.name)} · ${escapeHtml(formatDate(festival.date))}</strong></div>`
-    : `<div class="event"><span>Фестиваль по тегам</span><strong>${tags.length ? 'Подходящий фестиваль не найден' : 'Теги недоступны'}</strong></div>`;
+    ? `<div class="event"><span>${escapeHtml(festival.name)}</span><strong>${escapeHtml(formatDate(festival.date))} · до ${forecast ?? '—'}%</strong></div>`
+    : `<div class="event"><span>Фестиваль по жанру</span><strong>${tags.length ? 'Подходящий не найден' : 'Теги недоступны'}</strong></div>`;
   const tagMarkup = tags.length
     ? tags.map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join('')
     : '<span class="tags-empty">Теги пока недоступны</span>';
-  const discountBadge = currentDiscount ? `<div class="discount-badge">-${currentDiscount}%</div>` : '';
-  const oldPriceMarkup = currentDiscount && oldRubPrice ? `<span class="old-price">${escapeHtml(oldRubPrice)}</span>` : '';
-  const historicalDisplay = hasValue(historicalPrice) ? formatUsd(historicalPrice) : 'Нет данных';
+  const hasDiscount = steamDiscount > 0;
+  const discountBadge = hasDiscount ? `<div class="discount-badge">−${steamDiscount}%</div>` : '';
+  const oldPriceMarkup = hasDiscount && oldRubAmount !== null ? `<span class="old-price">${escapeHtml(formatRub(oldRubAmount))}</span>` : '';
+  const priceDisplay = `${usdCurrentText} / ${rubCurrentText}`;
+  const headerImage = steamData?.header_image || coverUrl(appId, 'header');
+  const historyValue = history.price === null ? 'Нет данных' : formatUsd(history.price);
+  const historyPercent = history.discount === null ? 'процент неизвестен' : `−${history.discount}% от розничной цены CheapShark`;
 
   gameCard.innerHTML = `
-    <div class="card-banner" style="background-image:url('${escapeHtml(steamData?.header_image || coverUrl(appId, 'header'))}')">
+    <div class="card-banner" style="background-image:url('${escapeHtml(headerImage)}')">
       <div class="banner-content">
-        <div class="card-kicker">Информация об игре</div>
+        <div class="card-kicker">Досье игры</div>
         <h2>${escapeHtml(title)}</h2>
-        <div class="release-line">${releaseDate ? `Дата выхода: ${escapeHtml(releaseDate)}` : 'Дата выхода недоступна'}</div>
+        <div class="release-line">Дата выхода: ${releaseDate ? escapeHtml(releaseDate) : 'нет данных'}</div>
         <div class="tags">${tagMarkup}</div>
       </div>
     </div>
     <div class="card-body">
       <div class="info-grid">
-        <div class="metric"><div class="metric-label">Исторический минимум · USD</div><div class="metric-value">${escapeHtml(historicalDisplay)}</div><div class="metric-note">Исторический минимум CheapShark, не текущая цена</div></div>
-        <div class="metric"><div class="metric-label">Прогноз ближайшей скидки</div><div class="metric-value neutral">${escapeHtml(discountText)}</div><div class="metric-note">${escapeHtml(discountNote)}</div></div>
+        <div class="metric"><div class="metric-label">Исторический минимум · CheapShark</div><div class="metric-value">${escapeHtml(historyValue)}</div><div class="metric-note">${escapeHtml(historyPercent)} · отдельное значение, не текущая цена</div></div>
+        <div class="metric"><div class="metric-label">Ближайшая скидка · прогноз</div><div class="metric-value neutral">${forecast !== null ? `до ${forecast}%` : 'Нет данных'}</div><div class="metric-note">${escapeHtml(discountNote)}</div></div>
       </div>
       <div class="detail-row">
-        <section class="detail-box"><h3>Ближайшие события Steam</h3>${saleMarkup}${festivalMarkup}</section>
-        <section class="detail-box"><h3>Текущая цена · USD / RUB</h3><div class="metric-value">${escapeHtml(displayedPrice)}</div><div class="metric-note">Цена в Steam может отличаться по региону и наличию скидки.</div></section>
+        <section class="detail-box"><h3>Ближайшие события</h3>${saleMarkup}${festivalMarkup}</section>
+        <section class="detail-box"><h3>Текущая цена · USD / RUB</h3><div class="metric-value">${escapeHtml(priceDisplay)}</div><div class="metric-note">USD — лучшая текущая цена CheapShark; RUB — цена российского региона Steam.${steamDiscount ? ` Скидка Steam: −${steamDiscount}%.` : ''}</div></section>
       </div>
       <div class="game-purchase">
-        <div class="purchase-row">${discountBadge}<div class="price-block">${oldPriceMarkup}<span class="current-price">${escapeHtml(displayedPrice)}</span></div>
+        <div class="purchase-row">${discountBadge}<div class="price-block">${oldPriceMarkup}<span class="current-price">${escapeHtml(priceDisplay)}</span></div>
           <div class="purchase-actions"><a class="action-button primary" href="https://store.steampowered.com/app/${encodeURIComponent(appId)}/" target="_blank" rel="noopener noreferrer">Открыть в Steam</a></div>
         </div>
       </div>
       <div class="card-actions"><a class="action-button" href="https://steamdb.info/app/${encodeURIComponent(appId)}/" target="_blank" rel="noopener noreferrer">График цен SteamDB ↗</a></div>
-      <p class="data-note">${hasValue(historicalPrice) ? 'Исторический минимум загружен из CheapShark.' : 'CheapShark не вернул исторический минимум для этой игры.'} Цены и прогноз скидки ориентировочные.</p>
+      <p class="data-note">Исторический минимум и USD берутся из CheapShark; региональная цена, дата и теги — из Steam с HTML-резервом. Процент исторического минимума показывается только если его отдаёт API.</p>
     </div>`;
 }
 
@@ -412,6 +447,7 @@ function startSearch() {
   debounceTimer = setTimeout(() => searchGames(query), 300);
 }
 
+renderEventOverview();
 searchInput.addEventListener('input', startSearch);
 searchButton.addEventListener('click', startSearch);
 searchInput.addEventListener('keydown', event => {
