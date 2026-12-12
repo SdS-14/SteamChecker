@@ -47,10 +47,6 @@ button, input { font: inherit; }
 .suggestion-item img { width: 120px; height: 45px; flex: 0 0 120px; border-radius: 1px; object-fit: cover; background: #17202b; }
 .suggestion-name { min-width: 0; flex: 1; color: inherit; font-size: 13px; font-weight: 600; }
 .suggestion-price { color: #a4d007; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.welcome-panel { min-height: 84px; display: flex; align-items: center; gap: 15px; margin: 25px 0 45px; padding: 17px 20px; border: 1px solid var(--line); border-radius: 2px; background: rgba(0,0,0,.2); }
-.welcome-icon { width: 38px; height: 38px; flex: 0 0 auto; display: grid; place-items: center; color: var(--steam-blue); background: rgba(103,193,245,.12); font-size: 24px; }
-.welcome-panel h2 { margin: 0 0 5px; color: #c7d5e0; font-size: 15px; font-weight: 500; }
-.welcome-panel p { margin: 0; color: #8f98a0; font-size: 12px; line-height: 1.55; }
 .game-card { margin: 25px 0 45px; overflow: hidden; border: 1px solid rgba(0,0,0,.35); background: rgba(0,0,0,.18); box-shadow: 0 10px 30px rgba(0,0,0,.22); }
 .card-banner { position: relative; min-height: 280px; display: flex; align-items: flex-end; padding: 25px 27px; background-color: #16202d; background-position: right top; background-repeat: no-repeat; background-size: auto 100%; }
 .card-banner::before { position: absolute; inset: 0; content: ''; background: linear-gradient(90deg, #1b2838 0%, rgba(27,40,56,.91) 28%, rgba(27,40,56,.43) 66%, rgba(27,40,56,.08) 100%), linear-gradient(0deg, rgba(27,40,56,.96), transparent 76%); }
@@ -75,7 +71,6 @@ button, input { font: inherit; }
 .event strong { color: #c7d5e0; font-weight: 500; text-align: right; }
 .detail-box .tags { margin-top: 0; }
 .game-purchase { position: relative; margin: 0 0 15px; padding: 14px 15px 15px; background: linear-gradient(to right, rgba(0,0,0,.2) 0%, rgba(0,0,0,.5) 100%); }
-.purchase-heading { margin: 0 0 11px; color: #d6d7d8; font-size: 14px; font-weight: 500; }
 .purchase-row { display: flex; align-items: stretch; gap: 0; }
 .discount-badge { min-width: 80px; display: grid; place-items: center; padding: 7px 11px; color: #beee11; background: #4c6b22; font-size: 23px; font-weight: 700; }
 .price-block { min-width: 135px; display: flex; flex: 0 1 auto; flex-direction: column; justify-content: center; padding: 5px 12px; color: #beee11; background: #000; }
