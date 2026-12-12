@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Steam GetPricer — Чекер цен и скидок Steam</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif; }
+    body {
+      background: radial-gradient(circle at top, #2a475e 0%, #1b2838 55%, #121a24 100%);
+      color: #c7d5e0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 36px 16px;
+    }
+    .container { width: 100%; max-width: 680px; }
+    header { text-align: center; margin-bottom: 24px; }
+    header h1 { color: #66c0f4; font-size: 28px; letter-spacing: 1.5px; text-transform: uppercase; }
+    header p { color: #8f98a0; font-size: 14px; margin-top: 4px; }
+
+    .search-wrapper { position: relative; width: 100%; }
+    .search-box { display: flex; gap: 10px; }
+    input[type="text"] {
+      flex: 1;
+      background: #2a475e;
+      border: 1px solid #3d6585;
+      border-radius: 4px;
+      padding: 12px 16px;
+      color: #ffffff;
+      font-size: 16px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    input[type="text"]:focus { border-color: #66c0f4; }
+    button.primary {
+      background: linear-gradient(90deg, #75b022 0%, #588a1b 100%);
+      border: none;
+      border-radius: 4px;
+      padding: 0 22px;
+      color: #ffffff;
+      font-weight: bold;
+      font-size: 15px;
+      cursor: pointer;
+      transition: filter 0.15s;
+    }
+    button.primary:hover { filter: brightness(1.12); }
+
+    /* Выпадающий список автодополнения */
+    .dropdown {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      background: #16202d;
+      border: 1px solid #3d6585;
+      border-radius: 4px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+      z-index: 100;
+      display: none;
+      overflow: hidden;
+    }
+    .dropdown.active { display: block; }
+    .drop-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 12px;
+      cursor: pointer;
+      border-bottom: 1px solid #1f2e40;
+      transition: background 0.15s;
+    }
+    .drop-item:last-child { border-bottom: none; }
+    .drop-item:hover { background: #2a475e; }
+    .drop-item img { width: 92px; height: 43px; object-fit: cover; border-radius: 2px; background: #0e141b; }
+    .drop-info { flex: 1; min-width: 0; }
+    .drop-title { color: #ffffff; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .drop-price { color: #a4d007; font-size: 13px; margin-top: 2px; }
+
+    /* Карточка игры */
+    .card {
+      margin-top: 22px;
+      background: #16202d;
+      border: 1px solid #2a475e;
+      border-radius: 6px;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      display: none;
+    }
+    .card.visible { display: block; }
+    .banner { width: 100%; max-height: 220px; object-fit: cover; display: block; background: #0e141b; }
+    .card-body { padding: 20px; }
+    .game-header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .game-title { color: #ffffff; font-size: 22px; font-weight: 700; }
+    .appid-badge { color: #8f98a0; font-size: 13px; }
+
+    .row { margin-bottom: 10px; font-size: 15px; line-height: 1.5; }
+    .price-highlight { color: #a4d007; font-weight: 700; font-size: 17px; }
+    .sub-note { color: #8f98a0; font-size: 12px; margin-top: 2px; }
+    .tags-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+    .tag { background: #2a475e; color: #66c0f4; font-size: 12px; padding: 3px 8px; border-radius: 3px; }
+
+    .event-box {
+      background: #1b2838;
+      border-left: 3px solid #66c0f4;
+      padding: 10px 14px;
+      border-radius: 0 4px 4px 0;
+      margin-top: 12px;
+    }
+    .event-title { color: #66c0f4; font-weight: 600; font-size: 14px; }
+    .event-sub { color: #c7d5e0; font-size: 14px; margin-top: 3px; }
+
+    .actions { margin-top: 18px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .btn-link {
+      display: inline-block;
+      background: #2a475e;
+      color: #66c0f4;
+      text-decoration: none;
+      padding: 9px 16px;
+      border-radius: 4px;
+      font-size: 14px;
+      font-weight: 600;
+      transition: background 0.15s, color 0.15s;
+    }
+    .btn-link:hover { background: #3d6585; color: #ffffff; }
+    .status { text-align: center; margin-top: 24px; color: #8f98a0; font-size: 15px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Steam GetPricer</h1>
+      <p>Живой поиск цен, прогнозов скидок и фестивалей Steam</p>
+    </header>
+
+    <div class="search-wrapper">
+      <div class="search-box">
+        <input type="text" id="searchInput" placeholder="Начни вводить название игры (например, Balatro, Postal 3)..." autocomplete="off" />
+        <button class="primary" id="searchBtn">Найти</button>
+      </div>
+      <div class="dropdown" id="dropdown"></div>
+    </div>
+
+    <div class="status" id="statusMsg">Введи название игры сверху — подсказки появятся автоматически</div>
+
+    <div class="card" id="resultCard">
+      <img class="banner" id="gameBanner" src="" alt="Обложка игры" />
+      <div class="card-body">
+        <div class="game-header">
+          <div class="game-title" id="gameTitle"></div>
+          <div class="appid-badge" id="gameAppId"></div>
+        </div>
+        <div class="row price-highlight" id="gamePrice"></div>
+        <div class="row" id="gameMin"></div>
+        <div class="tags-list" id="gameTags"></div>
+        <div id="eventsContainer"></div>
+        <div class="actions">
+          <a class="btn-link" id="steamDbLink" href="#" target="_blank" rel="noopener">Открыть график на SteamDB</a>
+          <a class="btn-link" id="steamStoreLink" href="#" target="_blank" rel="noopener">Страница в Steam</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const MAJOR_SALES = [
+      { name: "Зимняя распродажа Steam (Winter Sale)", month: 11, day: 17 },
+      { name: "Весенняя распродажа Steam (Spring Sale)", month: 2, day: 18 },
+      { name: "Летняя распродажа Steam (Summer Sale)", month: 5, day: 24 },
+      { name: "Осенняя распродажа Steam (Autumn Sale)", month: 10, day: 25 }
+    ];
+
+    const THEMED_FESTS = [
+      { name: "Фестиваль баз и строительства", month: 0, day: 25, tags: ["base building", "city builder", "building", "survival", "crafting", "sandbox"] },
+      { name: "Фестиваль PvP-шутеров и экшена", month: 1, day: 9, tags: ["action", "shooter", "fps", "third-person shooter", "pvp", "gore", "violent"] },
+      { name: "Фестиваль карточных игр и рогаликов", month: 2, day: 4, tags: ["card game", "deckbuilder", "roguelike", "roguelite", "card battler", "poker"] },
+      { name: "Фестиваль стратегий и тактики", month: 3, day: 19, tags: ["strategy", "turn-based", "tactical", "rts", "grand strategy"] },
+      { name: "Фестиваль хорроров и выживания", month: 4, day: 17, tags: ["horror", "psychological horror", "survival horror", "zombies", "dark"] }
+    ];
+
+    const STORE_HOST = "https://store.steampowered.com";
+    const STEAMDB_HOST = "https://steamdb.info/app/";
+    const STEAMSPY_HOST = "https://steamspy.com/api.php";
+    const CDN_HOST = "https://shared.cloudflare.steamstatic.com/store_assets/steam/apps/";
+
+    // Кэш в оперативной памяти (безопасно для sandbox/iframe в OneCompiler)
+    const memoryCache = new Map();
+
+    // Рабочие бесплатные CORS-прокси без обязательного API-ключа + таймаут
+    async function fetchProxied(targetUrl) {
+      if (memoryCache.has(targetUrl)) return memoryCache.get(targetUrl);
+
+      const proxies = [
+        (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+        (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}`,
+        (u) => `https://corsproxy.org/?${encodeURIComponent(u)}`
+      ];
+
+      for (const makeUrl of proxies) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 7000);
+        try {
+          const res = await fetch(makeUrl(targetUrl), { signal: controller.signal });
+          clearTimeout(timer);
+          if (res.ok) {
+            const text = await res.text();
+            // Защита от пустых ответов и HTML-ошибок прокси
+            if (text && text.length > 10 && !text.includes("Just a moment...")) {
+              memoryCache.set(targetUrl, text);
+              return text;
+            }
+          }
+        } catch (e) {
+          clearTimeout(timer);
+        }
+      }
+      throw new Error("Не удалось связаться со Steam. Попробуй через пару секунд.");
+    }
+
+    // Автоматический расчет ближайшей будущей даты ежегодного события
+    function getNextOccurrence(month, day) {
+      const now = new Date();
+      now.setHours(0, 0, 0, 0);
+      let candidate = new Date(now.getFullYear(), month, day);
+      if (candidate < now) {
+        candidate = new Date(now.getFullYear() + 1, month, day);
+      }
+      return candidate;
+    }
+
+    function formatDate(d) {
+      return d.toLocaleDateString("ru-RU");
+    }
+
+    function daysUntil(targetDate) {
+      const now = new Date();
+      now.setHours(0, 0, 0, 0);
+      return Math.max(0, Math.round((targetDate - now) / (1000 * 60 * 60 * 24)));
+    }
+
+    // Эвристическая оценка типичной максимальной скидки по возрасту игры
+    function estimateMin(rubPrice, releaseYear) {
+      let disc = 50;
+      if (releaseYear) {
+        const age = new Date().getFullYear() - releaseYear;
+        disc = age <= 0 ? 20 : age <= 2 ? 35 : age <= 5 ? 60 : age <= 10 ? 75 : 80;
+      }
+      return { lowRub: Math.round(rubPrice * (1 - disc / 100)), disc };
+    }
+
+    // Безопасное извлечение целых рублей из строки (без склеивания копеек)
+    function parseRubles(priceStr) {
+      if (!priceStr) return null;
+      const clean = priceStr.split(/[.,]/)[0].replace(/[^\d]/g, "");
+      return clean ? parseInt(clean, 10) : null;
+    }
+
+    async function searchSuggest(query) {
+      const url = `${STORE_HOST}/search/suggest?term=${encodeURIComponent(query)}&f=games&cc=RU&l=russian&use_store_query=1`;
+      const htmlText = await fetchProxied(url);
+      const doc = new DOMParser().parseFromString(htmlText, "text/html");
+      const items = [];
+      doc.querySelectorAll("a[data-ds-appid]").forEach((el) => {
+        const rawId = el.getAttribute("data-ds-appid") || "";
+        const appId = rawId.split(",")[0].trim();
+        const name = el.querySelector(".match_name")?.textContent.trim() || "";
+        const price = el.querySelector(".match_price")?.textContent.trim() || "";
+        const img = el.querySelector("img")?.getAttribute("src") || "";
+        if (appId && name && !(name.toLowerCase().includes("soundtrack") && !query.toLowerCase().includes("soundtrack"))) {
+          items.push({ appId, name, price, img });
+        }
+      });
+      return items.slice(0, 6);
+    }
+
+    async function loadGameDetails(appId, fallbackName, fallbackPrice = "") {
+      const statusMsg = document.getElementById("statusMsg");
+      const card = document.getElementById("resultCard");
+      dropdown.classList.remove("active");
+      card.classList.remove("visible");
+      statusMsg.style.display = "block";
+      statusMsg.textContent = `Загружаю данные для «${fallbackName}»...`;
+
+      try {
+        // Официальный JSON API магазина (не блокируется проверкой возраста 18+) + SteamSpy для тегов
+        const apiUrl = `${STORE_HOST}/api/appdetails?appids=${appId}&cc=RU&l=russian`;
+        const spyUrl = `${STEAMSPY_HOST}?request=appdetails&appid=${appId}`;
+
+        const [apiText, spyText] = await Promise.all([
+          fetchProxied(apiUrl),
+          fetchProxied(spyUrl).catch(() => "{}")
+        ]);
+
+        let title = fallbackName;
+        let releaseYear = null;
+        let priceStr = fallbackPrice;
+        let discount = 0;
+        let rubPrice = null;
+        let isFree = false;
+        let headerImg = `${CDN_HOST}${appId}/header.jpg`;
+
+        try {
+          const apiJson = JSON.parse(apiText);
+          const appObj = apiJson[appId];
+          if (appObj && appObj.success && appObj.data) {
+            const d = appObj.data;
+            title = d.name || title;
+            if (d.header_image) headerImg = d.header_image;
+            isFree = Boolean(d.is_free);
+
+            const relDate = d.release_date?.date || "";
+            const yearMatch = relDate.match(/(19\d{2}|20\d{2})/);
+            if (yearMatch) releaseYear = parseInt(yearMatch[1], 10);
+
+            if (d.price_overview) {
+              discount = d.price_overview.discount_percent || 0;
+              priceStr = d.price_overview.final_formatted || priceStr;
+              // Точная цена в рублях (в API значение хранится в копейках)
+              rubPrice = Math.round(d.price_overview.final / 100);
+            } else if (isFree) {
+              priceStr = "Бесплатно (Free to Play)";
+            }
+          }
+        } catch (e) {}
+
+        if (rubPrice === null && !isFree) {
+          rubPrice = parseRubles(priceStr);
+        }
+
+        let tags = [];
+        try {
+          const spyJson = JSON.parse(spyText);
+          if (spyJson.tags && typeof spyJson.tags === "object") {
+            tags = Object.keys(spyJson.tags).map((t) => t.toLowerCase().trim());
+          }
+        } catch (e) {}
+
+        const bannerEl = document.getElementById("gameBanner");
+        bannerEl.onerror = () => { bannerEl.style.display = "none"; };
+        bannerEl.onload = () => { bannerEl.style.display = "block"; };
+        bannerEl.src = headerImg;
+
+        document.getElementById("gameTitle").textContent = title;
+        document.getElementById("gameAppId").textContent = `AppID: ${appId}`;
+
+        const priceEl = document.getElementById("gamePrice");
+        const minEl = document.getElementById("gameMin");
+        let minInfo = null;
+
+        if (isFree) {
+          priceEl.textContent = "🎮 Бесплатная игра (Free to Play)";
+          minEl.textContent = "";
+        } else if (priceStr) {
+          if (discount > 0) {
+            priceEl.textContent = `🔥 Сейчас идет скидка -${discount}%! Цена: ${priceStr}`;
+            minEl.innerHTML = `<span class="sub-note">Для проверки исторического минимума сверь график на SteamDB ниже</span>`;
+          } else {
+            const yTxt = releaseYear ? `  •  Вышла в ${releaseYear} г.` : "";
+            priceEl.textContent = `💵 Текущая цена (РФ): ${priceStr}${yTxt}`;
+            if (rubPrice && rubPrice > 0) {
+              minInfo = estimateMin(rubPrice, releaseYear);
+              minEl.innerHTML = `📉 Прогноз типичной скидки по возрасту игры: ~${minInfo.lowRub} руб. (-${minInfo.disc}%)<div class="sub-note">* Оценка ориентировочная — точный исторический минимум смотри на SteamDB</div>`;
+            } else {
+              minEl.textContent = "";
+            }
+          }
+        } else {
+          priceEl.textContent = "🚫 Цена скрыта (недоступна в РФ или ещё не вышла)";
+          minEl.textContent = "";
+        }
+
+        const tagsEl = document.getElementById("gameTags");
+        tagsEl.innerHTML = tags.slice(0, 6).map((t) => `<span class="tag">#${t}</span>`).join("");
+
+        const eventsEl = document.getElementById("eventsContainer");
+        eventsEl.innerHTML = "";
+
+        if (tags.length) {
+          const upcomingFests = THEMED_FESTS
+            .map((f) => ({ ...f, nextDate: getNextOccurrence(f.month, f.day) }))
+            .sort((a, b) => a.nextDate - b.nextDate);
+
+          const fest = upcomingFests.find((f) => f.tags.some((ft) => tags.includes(ft)));
+          if (fest) {
+            eventsEl.innerHTML += `
+              <div class="event-box">
+                <div class="event-title">🎪 Подходит под тематический фестиваль: ${fest.name}</div>
+                <div class="event-sub">Ориентир старта: ${formatDate(fest.nextDate)} (через ${daysUntil(fest.nextDate)} дн.)</div>
+              </div>`;
+          }
+        }
+
+        const upcomingMajors = MAJOR_SALES
+          .map((s) => ({ ...s, nextDate: getNextOccurrence(s.month, s.day) }))
+          .sort((a, b) => a.nextDate - b.nextDate);
+
+        const major = upcomingMajors[0];
+        if (major && discount === 0 && !isFree) {
+          const saleExtra = minInfo ? ` | ожидаемая цена: ~${minInfo.lowRub} руб. (-${minInfo.disc}%)` : "";
+          eventsEl.innerHTML += `
+            <div class="event-box">
+              <div class="event-title">📅 Ближайшая крупная распродажа: ${major.name}</div>
+              <div class="event-sub">Ориентир старта: ${formatDate(major.nextDate)} (через ${daysUntil(major.nextDate)} дн.)${saleExtra}</div>
+            </div>`;
+        }
+
+        document.getElementById("steamDbLink").href = `${STEAMDB_HOST}${appId}/`;
+        document.getElementById("steamStoreLink").href = `${STORE_HOST}/app/${appId}/`;
+
+        statusMsg.style.display = "none";
+        card.classList.add("visible");
+      } catch (err) {
+        statusMsg.textContent = `⚠️ Ошибка: ${err.message}`;
+      }
+    }
+
+    const searchInput = document.getElementById("searchInput");
+    const searchBtn = document.getElementById("searchBtn");
+    const dropdown = document.getElementById("dropdown");
+    let debounceTimer = null;
+
+    searchInput.addEventListener("input", () => {
+      clearTimeout(debounceTimer);
+      const q = searchInput.value.trim();
+      if (q.length < 2) {
+        dropdown.classList.remove("active");
+        return;
+      }
+      debounceTimer = setTimeout(async () => {
+        try {
+          const items = await searchSuggest(q);
+          if (!items.length) {
+            dropdown.classList.remove("active");
+            return;
+          }
+          dropdown.innerHTML = items.map((item) => `
+            <div class="drop-item" data-id="${item.appId}" data-name="${item.name.replace(/"/g, "&quot;")}" data-price="${item.price.replace(/"/g, "&quot;")}">
+              <img src="${item.img}" alt="" />
+              <div class="drop-info">
+                <div class="drop-title">${item.name}</div>
+                <div class="drop-price">${item.price || "Открыть карточку"}</div>
+              </div>
+            </div>
+          `).join("");
+          dropdown.classList.add("active");
+
+          dropdown.querySelectorAll(".drop-item").forEach((el) => {
+            el.addEventListener("click", () => {
+              searchInput.value = el.dataset.name;
+              loadGameDetails(el.dataset.id, el.dataset.name, el.dataset.price);
+            });
+          });
+        } catch (e) {
+          dropdown.classList.remove("active");
+        }
+      }, 300);
+    });
+
+    async function handleManualSearch() {
+      const q = searchInput.value.trim();
+      if (!q) return;
+      dropdown.classList.remove("active");
+      const statusMsg = document.getElementById("statusMsg");
+      statusMsg.style.display = "block";
+      statusMsg.textContent = `Ищу «${q}»...`;
+      try {
+        const items = await searchSuggest(q);
+        if (items.length > 0) {
+          loadGameDetails(items[0].appId, items[0].name, items[0].price);
+        } else {
+          statusMsg.textContent = "Игра не найдена. Попробуй уточнить название.";
+        }
+      } catch (err) {
+        statusMsg.textContent = `⚠️ Ошибка: ${err.message}`;
+      }
+    }
+
+    searchBtn.addEventListener("click", handleManualSearch);
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") handleManualSearch();
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".search-wrapper")) {
+        dropdown.classList.remove("active");
+      }
+    });
+  </script>
+</body>
+</html>
