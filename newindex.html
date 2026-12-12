@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1b2838">
+  <title>Steam GetPricer — цены и распродажи</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Steam GetPricer — главная">
+        <span class="brand-mark" aria-hidden="true">G</span>
+        <span>Steam <strong>GetPricer</strong></span>
+      </a>
+      <span class="top-note"><span class="live-dot"></span> Проверка цен в реальном времени</span>
+    </header>
+
+    <section class="hero" aria-labelledby="page-title">
+      <div class="eyebrow">УМНЫЙ ПОИСК ПО STEAM</div>
+      <h1 id="page-title">Лучшая цена — <span>всегда вовремя.</span></h1>
+      <p>Сравните текущую цену, узнайте исторический минимум и спланируйте следующую покупку.</p>
+
+      <div class="search-wrap">
+        <label class="sr-only" for="game-search">Название игры</label>
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="game-search" type="search" placeholder="Например, Cyberpunk 2077" autocomplete="off" spellcheck="false">
+          <span class="search-hint">ИГРА</span>
+        </div>
+        <div id="suggestions" class="suggestions" role="listbox" aria-label="Результаты поиска" hidden></div>
+      </div>
+      <div class="search-foot"><span>Введите минимум 2 символа</span><span>Цены и данные из открытых источников</span></div>
+    </section>
+
+    <section id="welcome" class="welcome-panel" aria-live="polite">
+      <div class="welcome-icon" aria-hidden="true">↗</div>
+      <div>
+        <h2>Найдите следующую игру</h2>
+        <p>Начните вводить название — покажем предложения и минимальную цену.</p>
+      </div>
+    </section>
+
+    <section id="game-card" class="game-card" aria-live="polite" hidden></section>
+    <footer class="footer"><span>Steam GetPricer</span><span>Цены могут меняться. Перед покупкой проверьте магазин.</span></footer>
+  </main>
+</body>
+</html>
