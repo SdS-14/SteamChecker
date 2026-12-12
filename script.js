@@ -18,12 +18,18 @@ function escapeHtml(value) {
   })[character]);
 }
 
+function hasValue(value) {
+  return value !== null && value !== undefined && String(value).trim() !== '';
+}
+
 function formatUsd(value) {
+  if (!hasValue(value)) return 'Нет данных';
   const amount = Number(value);
-  return Number.isFinite(amount) && amount > 0 ? `$${amount.toFixed(2)}` : 'Нет данных';
+  return Number.isFinite(amount) && amount >= 0 ? `$${amount.toFixed(2)}` : 'Нет данных';
 }
 
 function formatRub(value) {
+  if (!hasValue(value)) return 'Нет данных';
   const amount = Number(value);
   return Number.isFinite(amount) && amount >= 0
     ? new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2 }).format(amount)
@@ -42,17 +48,18 @@ function setSuggestionStatus(message) {
 async function searchGames(query) {
   if (activeSearchController) activeSearchController.abort();
   activeSearchController = new AbortController();
+  const controller = activeSearchController;
   setSuggestionStatus('Ищу...');
   try {
-    const response = await fetch(`${CHEAPSHARK_API}/games?title=${encodeURIComponent(query)}&limit=8`, {
-      signal: activeSearchController.signal
-    });
+    const response = await fetch(`${CHEAPSHARK_API}/games?title=${encodeURIComponent(query)}&limit=8`, { signal: controller.signal });
     if (!response.ok) throw new Error(`CheapShark HTTP ${response.status}`);
     const games = await response.json();
-    if (searchInput.value.trim() !== query) return;
+    if (controller !== activeSearchController || searchInput.value.trim() !== query) return;
     renderSuggestions(Array.isArray(games) ? games : []);
   } catch (error) {
-    if (error.name !== 'AbortError') setSuggestionStatus('Поиск временно недоступен. Попробуйте ещё раз.');
+    if (error.name !== 'AbortError' && controller === activeSearchController) {
+      setSuggestionStatus('Поиск временно недоступен. Попробуйте ещё раз.');
+    }
   }
 }
 
@@ -66,14 +73,14 @@ function renderSuggestions(games) {
     <button class="suggestion-item" type="button" role="option" data-index="${index}">
       <img src="${coverUrl(game.steamAppID)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
       <span class="suggestion-name">${escapeHtml(game.external || 'Игра Steam')}</span>
-      <span class="suggestion-price">от ${escapeHtml(game.cheapest ? formatUsd(game.cheapest) : 'Цена неизвестна')}</span>
+      <span class="suggestion-price">от ${escapeHtml(hasValue(game.cheapest) ? formatUsd(game.cheapest) : 'Цена неизвестна')}</span>
     </button>`).join('');
   suggestions.querySelectorAll('.suggestion-item').forEach((button, index) => {
     button.addEventListener('click', () => selectGame(usableGames[index]));
   });
 }
 
-function fetchWithTimeout(url, timeoutMs = 12000) {
+function timeoutFetch(url, timeoutMs = 12000) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   return fetch(url, { signal: controller.signal }).then(response => {
@@ -82,26 +89,55 @@ function fetchWithTimeout(url, timeoutMs = 12000) {
   }).finally(() => clearTimeout(timeout));
 }
 
-async function fetchAllOrigins(targetUrl) {
-  if (proxyCache.has(targetUrl)) return proxyCache.get(targetUrl);
-  const request = (async () => {
-    const response = await fetchWithTimeout(`${ALL_ORIGINS}${encodeURIComponent(targetUrl)}`);
+async function proxyContents(proxyUrl, kind) {
+  const response = await timeoutFetch(proxyUrl, 12000);
+  if (kind === 'json') {
     const wrapper = await response.json();
-    if (typeof wrapper.contents !== 'string' || !wrapper.contents.trim()) throw new Error('Пустой ответ AllOrigins');
+    if (typeof wrapper.contents !== 'string' || !wrapper.contents.trim()) throw new Error('Пустой ответ прокси');
     return wrapper.contents;
-  })();
-  proxyCache.set(targetUrl, request);
-  try {
-    return await request;
-  } catch (error) {
-    proxyCache.delete(targetUrl);
-    throw error;
   }
+  const text = await response.text();
+  if (!text.trim()) throw new Error('Пустой ответ прокси');
+  try {
+    const wrapper = JSON.parse(text);
+    if (typeof wrapper.contents === 'string' && wrapper.contents.trim()) return wrapper.contents;
+  } catch (error) {
+    // Прокси Codetabs и corsproxy обычно возвращают исходный текст напрямую.
+  }
+  return text;
+}
+
+function promiseAny(promises) {
+  if (typeof Promise.any === 'function') return Promise.any(promises);
+  return new Promise((resolve, reject) => {
+    let failures = 0;
+    const errors = [];
+    promises.forEach((promise, index) => Promise.resolve(promise).then(resolve, error => {
+      errors[index] = error;
+      failures += 1;
+      if (failures === promises.length) reject(new Error(errors.map(item => item?.message || 'Ошибка прокси').join('; ')));
+    }));
+  });
+}
+
+function fetchProxied(targetUrl) {
+  if (proxyCache.has(targetUrl)) return proxyCache.get(targetUrl);
+  const encoded = encodeURIComponent(targetUrl);
+  const attempts = [
+    proxyContents(`${ALL_ORIGINS}${encoded}`, 'json'),
+    proxyContents(`https://api.codetabs.com/v1/proxy?quest=${encoded}`, 'text'),
+    proxyContents(`https://corsproxy.io/?url=${encoded}`, 'text')
+  ];
+  const request = promiseAny(attempts);
+  proxyCache.set(targetUrl, request);
+  request.catch(() => proxyCache.delete(targetUrl));
+  return request;
 }
 
 function parseSteamApiPayload(contents, appId) {
   try {
-    const result = JSON.parse(contents)?.[appId];
+    const payload = JSON.parse(contents);
+    const result = payload?.[appId];
     return result?.success && result.data ? result.data : null;
   } catch (error) {
     return null;
@@ -115,11 +151,26 @@ function parsePriceFromHtml(document) {
   const finalText = (finalElement || regularElement)?.textContent?.trim();
   if (!finalText) return null;
   const discountText = document.querySelector('.discount_pct')?.textContent?.trim() || '';
+  const finalAmount = parseLocalizedPrice(finalText);
+  const originalAmount = parseLocalizedPrice(originalElement?.textContent?.trim() || '');
   return {
     display: finalText,
+    finalAmount,
     originalDisplay: originalElement?.textContent?.trim() || '',
+    originalAmount,
     discountPercent: Number((discountText.match(/\d+/) || [0])[0]) || 0
   };
+}
+
+function parseLocalizedPrice(text) {
+  if (!text) return null;
+  const cleaned = String(text).replace(/[^\d,.-]/g, '').replace(/\s/g, '');
+  if (!cleaned) return null;
+  const normalized = cleaned.includes(',') && cleaned.includes('.')
+    ? (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.') ? cleaned.replace(/\./g, '').replace(',', '.') : cleaned.replace(/,/g, ''))
+    : cleaned.replace(',', '.');
+  const amount = Number(normalized);
+  return Number.isFinite(amount) ? amount : null;
 }
 
 function steamDataFromHtml(contents, appId) {
@@ -146,8 +197,8 @@ async function getSteamDetails(appId) {
   const apiUrl = `https://store.steampowered.com/api/appdetails?appids=${encodeURIComponent(appId)}&cc=RU&l=russian`;
   const pageUrl = `https://store.steampowered.com/app/${encodeURIComponent(appId)}/?cc=RU&l=russian`;
   const [apiResult, htmlResult] = await Promise.allSettled([
-    fetchAllOrigins(apiUrl).then(contents => parseSteamApiPayload(contents, appId)),
-    fetchAllOrigins(pageUrl).then(contents => steamDataFromHtml(contents, appId))
+    fetchProxied(apiUrl).then(contents => parseSteamApiPayload(contents, appId)),
+    fetchProxied(pageUrl).then(contents => steamDataFromHtml(contents, appId))
   ]);
   const apiData = apiResult.status === 'fulfilled' ? apiResult.value : null;
   const htmlData = htmlResult.status === 'fulfilled' ? htmlResult.value : null;
@@ -171,7 +222,7 @@ async function getCheapSharkDetails(gameId) {
 
 async function getSteamSpyDetails(appId) {
   const endpoint = `https://steamspy.com/api.php?request=appdetails&appid=${encodeURIComponent(appId)}`;
-  const contents = await fetchAllOrigins(endpoint);
+  const contents = await fetchProxied(endpoint);
   const payload = JSON.parse(contents);
   if (!payload || typeof payload !== 'object') throw new Error('Некорректный ответ SteamSpy');
   return payload;
@@ -251,6 +302,20 @@ function showLoading(title) {
   gameCard.innerHTML = `<div class="loading-state"><div class="loading-spinner"></div>Загружаем данные об игре «${escapeHtml(title)}»...</div>`;
 }
 
+function getSteamRubPrice(steamData) {
+  const overview = steamData?.price_overview;
+  if (overview && hasValue(overview.final)) return Number(overview.final) / 100;
+  if (steamData?.htmlPrice && Number.isFinite(steamData.htmlPrice.finalAmount)) return steamData.htmlPrice.finalAmount;
+  return null;
+}
+
+function getOriginalRubPrice(steamData) {
+  const overview = steamData?.price_overview;
+  if (overview && hasValue(overview.initial)) return Number(overview.initial) / 100;
+  if (steamData?.htmlPrice && Number.isFinite(steamData.htmlPrice.originalAmount)) return steamData.htmlPrice.originalAmount;
+  return null;
+}
+
 function renderGameCard(game, steamResult, cheapResult, spyResult) {
   const steamData = steamResult.status === 'fulfilled' ? steamResult.value : null;
   const cheapData = cheapResult.status === 'fulfilled' ? cheapResult.value : null;
@@ -263,23 +328,23 @@ function renderGameCard(game, steamResult, cheapResult, spyResult) {
   const htmlPrice = steamData?.htmlPrice;
   const currentDiscount = Number(steamPrice?.discount_percent) || Number(htmlPrice?.discountPercent) || 0;
   const predicted = currentDiscount ? null : predictedDiscount(year);
-  // cheapestPrice — исторический минимум; cheapest из результатов поиска — только текущая цена предложения.
   const historicalPrice = cheapData?.cheapestPrice;
-  const usdPrice = game.cheapest || '';
-  const rubPrice = steamPrice && Number.isFinite(Number(steamPrice.final))
-    ? formatRub(Number(steamPrice.final) / 100)
-    : htmlPrice?.display || 'Нет данных';
-  const displayedPrice = `${usdPrice ? formatUsd(usdPrice) : 'Нет данных'} / ${rubPrice}`;
-  const oldRubPrice = steamPrice && Number.isFinite(Number(steamPrice.initial))
-    ? formatRub(Number(steamPrice.initial) / 100)
-    : htmlPrice?.originalDisplay || '';
+  const rubAmount = getSteamRubPrice(steamData);
+  const rubPrice = formatRub(rubAmount);
+  const usdCurrentPrice = hasValue(game.cheapest) ? formatUsd(game.cheapest) : 'Нет данных';
+  const displayedPrice = `${usdCurrentPrice} / ${rubPrice}`;
+  const oldRubAmount = getOriginalRubPrice(steamData);
+  const oldRubPrice = oldRubAmount !== null ? formatRub(oldRubAmount) : htmlPrice?.originalDisplay || '';
   const tags = getTags(steamData, spyData).slice(0, 10);
   const sale = nextAnnualEvent(seasonalSales);
   const festival = closestFestival(tags);
   const discountText = currentDiscount ? `${currentDiscount}% сейчас` : predicted !== null ? `до ${predicted}%` : 'Нет прогноза';
+  const predictedPrice = predicted !== null && rubAmount !== null ? formatRub(rubAmount * (1 - predicted / 100)) : '';
   const discountNote = currentDiscount
     ? `Старая цена: ${oldRubPrice || 'не указана'}`
-    : predicted !== null ? 'Ориентировочный прогноз по возрасту игры' : 'Не удалось определить дату выхода';
+    : predicted !== null
+      ? `Ориентир по возрасту игры${predictedPrice ? ` · ожидаемая цена около ${predictedPrice}` : ''}`
+      : 'Не удалось определить дату выхода';
   const saleMarkup = sale
     ? `<div class="event"><span>Ближайшая распродажа</span><strong>${escapeHtml(sale.name)} · ${escapeHtml(formatDate(sale.date))}</strong></div>`
     : '<div class="event"><span>Ближайшая распродажа</span><strong>Дата уточняется</strong></div>';
@@ -291,6 +356,7 @@ function renderGameCard(game, steamResult, cheapResult, spyResult) {
     : '<span class="tags-empty">Теги пока недоступны</span>';
   const discountBadge = currentDiscount ? `<div class="discount-badge">-${currentDiscount}%</div>` : '';
   const oldPriceMarkup = currentDiscount && oldRubPrice ? `<span class="old-price">${escapeHtml(oldRubPrice)}</span>` : '';
+  const historicalDisplay = hasValue(historicalPrice) ? formatUsd(historicalPrice) : 'Нет данных';
 
   gameCard.innerHTML = `
     <div class="card-banner" style="background-image:url('${escapeHtml(steamData?.header_image || coverUrl(appId, 'header'))}')">
@@ -303,12 +369,12 @@ function renderGameCard(game, steamResult, cheapResult, spyResult) {
     </div>
     <div class="card-body">
       <div class="info-grid">
-        <div class="metric"><div class="metric-label">Исторический минимум · USD</div><div class="metric-value">${escapeHtml(formatUsd(historicalPrice))}</div><div class="metric-note">Минимальная цена CheapShark</div></div>
+        <div class="metric"><div class="metric-label">Исторический минимум · USD</div><div class="metric-value">${escapeHtml(historicalDisplay)}</div><div class="metric-note">Исторический минимум CheapShark, не текущая цена</div></div>
         <div class="metric"><div class="metric-label">Прогноз ближайшей скидки</div><div class="metric-value neutral">${escapeHtml(discountText)}</div><div class="metric-note">${escapeHtml(discountNote)}</div></div>
       </div>
       <div class="detail-row">
         <section class="detail-box"><h3>Ближайшие события Steam</h3>${saleMarkup}${festivalMarkup}</section>
-        <section class="detail-box"><h3>Текущая цена</h3><div class="metric-value">${escapeHtml(displayedPrice)}</div><div class="metric-note">USD / российский регион Steam</div></section>
+        <section class="detail-box"><h3>Текущая цена · USD / RUB</h3><div class="metric-value">${escapeHtml(displayedPrice)}</div><div class="metric-note">Цена в Steam может отличаться по региону и наличию скидки.</div></section>
       </div>
       <div class="game-purchase">
         <div class="purchase-row">${discountBadge}<div class="price-block">${oldPriceMarkup}<span class="current-price">${escapeHtml(displayedPrice)}</span></div>
@@ -316,7 +382,7 @@ function renderGameCard(game, steamResult, cheapResult, spyResult) {
         </div>
       </div>
       <div class="card-actions"><a class="action-button" href="https://steamdb.info/app/${encodeURIComponent(appId)}/" target="_blank" rel="noopener noreferrer">График цен SteamDB ↗</a></div>
-      <p class="data-note">${historicalPrice ? 'Исторический минимум загружен из CheapShark.' : 'CheapShark не вернул исторический минимум для этой игры.'} Даты и прогноз скидки ориентировочные.</p>
+      <p class="data-note">${hasValue(historicalPrice) ? 'Исторический минимум загружен из CheapShark.' : 'CheapShark не вернул исторический минимум для этой игры.'} Цены и прогноз скидки ориентировочные.</p>
     </div>`;
 }
 
