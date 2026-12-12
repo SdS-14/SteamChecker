@@ -278,13 +278,39 @@ function formatDate(date) {
   return date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+function eventArtwork(event) {
+  const name = event.name.toLowerCase();
+  if (name.includes('весенн')) return { theme: 'spring', icon: '🌱', label: 'SPRING SALE' };
+  if (name.includes('летн')) return { theme: 'summer', icon: '☀️', label: 'SUMMER SALE' };
+  if (name.includes('осенн')) return { theme: 'autumn', icon: '🍂', label: 'AUTUMN SALE' };
+  if (name.includes('зимн')) return { theme: 'winter', icon: '❄️', label: 'WINTER SALE' };
+  if (name.includes('страха')) return { theme: 'horror', icon: '🎃', label: 'SCREAM FEST' };
+  if (name.includes('гонок')) return { theme: 'racing', icon: '🏎️', label: 'RACING FEST' };
+  if (name.includes('стратег')) return { theme: 'strategy', icon: '♟️', label: 'STRATEGY FEST' };
+  if (name.includes('rpg')) return { theme: 'rpg', icon: '🐉', label: 'RPG FEST' };
+  if (name.includes('головолом')) return { theme: 'puzzle', icon: '🧩', label: 'PUZZLE FEST' };
+  if (name.includes('симулятор')) return { theme: 'simulation', icon: '🪐', label: 'SIM FEST' };
+  if (name.includes('приключен')) return { theme: 'adventure', icon: '⚔️', label: 'ADVENTURE FEST' };
+  return { theme: 'indie', icon: '🎮', label: 'NEXT FEST' };
+}
+
 function renderEventOverview() {
   const allEvents = [...seasonalSales, ...tagFestivals.map(item => item.event)];
   const now = new Date();
   const upcoming = allEvents.map(event => nextAnnualEvent([event], now)).filter(Boolean)
-    .sort((a, b) => a.date - b.date).slice(0, 4);
-  eventOverview.innerHTML = upcoming.map(event => `
-    <div class="overview-event"><strong>${escapeHtml(event.name)}</strong><span>${escapeHtml(event.kind)} · ${escapeHtml(formatDate(event.date))}</span></div>`).join('');
+    .sort((a, b) => a.date - b.date).slice(0, 6);
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  eventOverview.innerHTML = upcoming.map(event => {
+    const artwork = eventArtwork(event);
+    const eventDay = new Date(event.date.getFullYear(), event.date.getMonth(), event.date.getDate());
+    const daysUntil = Math.max(0, Math.ceil((eventDay - today) / 86400000));
+    const countdown = daysUntil === 0 ? 'Уже скоро' : `Через ${daysUntil} ${daysUntil % 10 === 1 && daysUntil % 100 !== 11 ? 'день' : daysUntil % 10 >= 2 && daysUntil % 10 <= 4 && (daysUntil % 100 < 12 || daysUntil % 100 > 14) ? 'дня' : 'дней'}`;
+    return `
+      <article class="overview-event" data-theme="${artwork.theme}">
+        <div class="overview-art" aria-hidden="true"><span class="art-orb"></span><span class="art-icon">${artwork.icon}</span><span class="art-caption">${artwork.label}</span><span class="art-spark art-spark-one">✦</span><span class="art-spark art-spark-two">✧</span></div>
+        <div class="overview-copy"><span class="overview-kind">${escapeHtml(event.kind)}</span><strong>${escapeHtml(event.name)}</strong><span class="overview-date">${escapeHtml(formatDate(event.date))}</span><span class="event-countdown">${countdown}</span></div>
+      </article>`;
+  }).join('');
 }
 
 function getTags(steamData, steamSpyData) {
