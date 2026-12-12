@@ -12,7 +12,7 @@
   <main class="app-shell">
     <header class="site-header">
       <div class="brand-mark" aria-hidden="true">G</div>
-      <div>
+      <div class="brand-copy">
         <h1>STEAM <span>GETPRICER</span></h1>
         <p>Цены, скидки и исторические минимумы игр Steam</p>
       </div>
@@ -24,7 +24,7 @@
         <div class="search-box">
           <span class="search-icon" aria-hidden="true">⌕</span>
           <input id="game-search" type="search" placeholder="Поиск в магазине" autocomplete="off" spellcheck="false">
-          <button id="search-button" type="button" aria-label="Искать">Найти</button>
+          <button id="search-button" type="button">Найти</button>
         </div>
         <div id="suggestions" class="suggestions" role="listbox" aria-label="Результаты поиска" hidden></div>
       </div>
@@ -33,101 +33,6 @@
 
     <section id="game-card" class="game-card" aria-live="polite" hidden></section>
     <footer class="footer">Цены и даты могут меняться. Перед покупкой проверьте магазин Steam.</footer>
-  </main>
-</body>
-</html>
-<!doctype html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#1b2838">
-  <title>Steam GetPricer — цены и скидки Steam</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="script.js" defer></script>
-</head>
-<body>
-  <main class="app-shell">
-    <header class="site-header">
-      <div class="brand-mark" aria-hidden="true">G</div>
-      <div>
-        <h1>STEAM <span>GETPRICER</span></h1>
-        <p>Цены, скидки и исторические минимумы игр Steam</p>
-      </div>
-    </header>
-
-    <section class="search-section" aria-label="Поиск игры">
-      <label class="sr-only" for="game-search">Название игры</label>
-      <div class="search-wrap">
-        <div class="search-box">
-          <span class="search-icon" aria-hidden="true">⌕</span>
-          <input id="game-search" type="search" placeholder="Поиск в магазине" autocomplete="off" spellcheck="false">
-          <button id="search-button" type="button" aria-label="Искать">Найти</button>
-        </div>
-        <div id="suggestions" class="suggestions" role="listbox" aria-label="Результаты поиска" hidden></div>
-      </div>
-      <div class="search-foot">Введите минимум 2 символа</div>
-    </section>
-
-    <section id="welcome" class="welcome-panel" aria-live="polite">
-      <div class="welcome-icon" aria-hidden="true">⌕</div>
-      <div>
-        <h2>Найдите игру в магазине</h2>
-        <p>Начните вводить название, чтобы проверить цену, скидки и ближайшие события.</p>
-      </div>
-    </section>
-
-    <section id="game-card" class="game-card" aria-live="polite" hidden></section>
-    <footer class="footer">Цены и даты могут меняться. Перед покупкой проверьте магазин Steam.</footer>
-  </main>
-</body>
-</html>
-<!doctype html>
-<html lang="ru">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#1b2838">
-  <title>Steam GetPricer — цены и распродажи</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="script.js" defer></script>
-</head>
-<body>
-  <main class="app-shell">
-    <header class="topbar">
-      <a class="brand" href="#" aria-label="Steam GetPricer — главная">
-        <span class="brand-mark" aria-hidden="true">G</span>
-        <span>Steam <strong>GetPricer</strong></span>
-      </a>
-      <span class="top-note"><span class="live-dot"></span> Проверка цен и скидок</span>
-    </header>
-
-    <section class="hero" aria-labelledby="page-title">
-      <div class="eyebrow">МАГАЗИН ИГР STEAM</div>
-      <h1 id="page-title">Найдите свою <span>следующую игру</span></h1>
-      <p>Проверяйте цены, скидки и исторические минимумы, прежде чем добавить игру в библиотеку.</p>
-
-      <div class="search-wrap">
-        <label class="sr-only" for="game-search">Название игры</label>
-        <div class="search-box">
-          <span class="search-icon" aria-hidden="true">⌕</span>
-          <input id="game-search" type="search" placeholder="Поиск в магазине" autocomplete="off" spellcheck="false">
-        </div>
-        <div id="suggestions" class="suggestions" role="listbox" aria-label="Результаты поиска" hidden></div>
-      </div>
-      <div class="search-foot"><span>Введите минимум 2 символа</span><span>Поиск по каталогу игр</span></div>
-    </section>
-
-    <section id="welcome" class="welcome-panel" aria-live="polite">
-      <div class="welcome-icon" aria-hidden="true">⌕</div>
-      <div>
-        <h2>Ищете что-то конкретное?</h2>
-        <p>Введите название игры, чтобы посмотреть цену в Steam, скидки и ближайшие события.</p>
-      </div>
-    </section>
-
-    <section id="game-card" class="game-card" aria-live="polite" hidden></section>
-    <footer class="footer"><span>Steam GetPricer</span><span>Цены и даты могут меняться. Перед покупкой проверьте магазин.</span></footer>
   </main>
 </body>
 </html>
